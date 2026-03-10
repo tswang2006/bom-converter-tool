@@ -1,0 +1,456 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BOM格式转换工具</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: 'Microsoft YaHei', Arial, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            padding: 20px;
+            min-height: 100vh;
+        }
+        .container {
+            max-width: 1000px;
+            margin: 0 auto;
+            background: white;
+            border-radius: 12px;
+            box-shadow: 0 10px 40px rgba(0,0,0,0.2);
+            padding: 40px;
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 10px;
+            text-align: center;
+        }
+        .subtitle {
+            text-align: center;
+            color: #666;
+            margin-bottom: 30px;
+        }
+        .drop-zone {
+            border: 3px dashed #667eea;
+            border-radius: 12px;
+            padding: 60px 20px;
+            text-align: center;
+            background: #f8f9ff;
+            cursor: pointer;
+            transition: all 0.3s;
+            margin-bottom: 30px;
+        }
+        .drop-zone:hover, .drop-zone.dragover {
+            background: #e8eaff;
+            border-color: #5a67d8;
+        }
+        .drop-zone i {
+            font-size: 64px;
+            color: #667eea;
+            margin-bottom: 20px;
+        }
+        .drop-zone h3 {
+            color: #333;
+            margin-bottom: 10px;
+        }
+        .drop-zone p {
+            color: #666;
+        }
+        #fileInput {
+            display: none;
+        }
+        .preview {
+            margin-top: 30px;
+            display: none;
+        }
+        .preview h2 {
+            color: #667eea;
+            margin-bottom: 15px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            background: white;
+            font-size: 13px;
+        }
+        table th {
+            background: #667eea;
+            color: white;
+            padding: 12px 8px;
+            text-align: center;
+            font-weight: 600;
+            white-space: nowrap;
+        }
+        table td {
+            padding: 10px 8px;
+            border: 1px solid #e0e0e0;
+            text-align: left;
+        }
+        table tr:nth-child(even) {
+            background: #f8f9fa;
+        }
+        .btn {
+            display: inline-block;
+            padding: 12px 30px;
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            cursor: pointer;
+            transition: all 0.3s;
+            margin: 10px;
+        }
+        .btn:hover {
+            background: #5a67d8;
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4);
+        }
+        .btn-success {
+            background: #48bb78;
+        }
+        .btn-success:hover {
+            background: #38a169;
+        }
+        .actions {
+            text-align: center;
+            margin-top: 20px;
+        }
+        .file-info {
+            background: #f0f4ff;
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            display: none;
+        }
+        .file-info strong {
+            color: #667eea;
+        }
+        .loading {
+            text-align: center;
+            padding: 40px;
+            display: none;
+        }
+        .spinner {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #667eea;
+            border-radius: 50%;
+            width: 50px;
+            height: 50px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 20px;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>📋 BOM格式转换工具</h1>
+        <p class="subtitle">将Excel文件转换为标准BOM格式</p>
+
+        <div class="drop-zone" id="dropZone">
+            <i>📁</i>
+            <h3>拖放Excel文件到这里</h3>
+            <p>或点击选择文件</p>
+            <p style="margin-top: 10px; font-size: 12px; color: #999;">支持 .xlsx, .xls 格式</p>
+            <input type="file" id="fileInput" accept=".xlsx,.xls">
+        </div>
+
+        <div class="file-info" id="fileInfo"></div>
+
+        <div class="loading" id="loading">
+            <div class="spinner"></div>
+            <p>正在处理...</p>
+        </div>
+
+        <div class="preview" id="preview">
+            <h2>📊 预览（前10行）</h2>
+            <div id="tableContainer"></div>
+            <div class="actions">
+                <button class="btn btn-success" id="downloadBtn">📥 下载BOM格式Excel</button>
+                <button class="btn" id="resetBtn">🔄 重新选择</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let workbook = null;
+        let originalData = null;
+
+        const dropZone = document.getElementById('dropZone');
+        const fileInput = document.getElementById('fileInput');
+        const fileInfo = document.getElementById('fileInfo');
+        const preview = document.getElementById('preview');
+        const tableContainer = document.getElementById('tableContainer');
+        const loading = document.getElementById('loading');
+        const downloadBtn = document.getElementById('downloadBtn');
+        const resetBtn = document.getElementById('resetBtn');
+
+        dropZone.addEventListener('click', () => fileInput.click());
+
+        dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropZone.classList.add('dragover');
+        });
+
+        dropZone.addEventListener('dragleave', () => {
+            dropZone.classList.remove('dragover');
+        });
+
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('dragover');
+            const files = e.dataTransfer.files;
+            if (files.length > 0) {
+                handleFile(files[0]);
+            }
+        });
+
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files.length > 0) {
+                handleFile(e.target.files[0]);
+            }
+        });
+
+        function handleFile(file) {
+            loading.style.display = 'block';
+            fileInfo.style.display = 'none';
+            preview.style.display = 'none';
+
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const data = new Uint8Array(e.target.result);
+                workbook = XLSX.read(data, { type: 'array' });
+                processFile(file.name);
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function processFile(filename) {
+            const sheetName = workbook.SheetNames[0];
+            const worksheet = workbook.Sheets[sheetName];
+            originalData = XLSX.utils.sheet_to_json(worksheet, { header: 1 });
+
+            // Show file info
+            fileInfo.innerHTML = `
+                <strong>文件名:</strong> ${filename}<br>
+                <strong>数据行数:</strong> ${originalData.length}<br>
+                <strong>列数:</strong> ${originalData[0].length}
+            `;
+            fileInfo.style.display = 'block';
+
+            // Show preview (first 10 rows)
+            const previewData = originalData.slice(0, 10);
+            renderTable(previewData);
+
+            loading.style.display = 'none';
+            preview.style.display = 'block';
+        }
+
+        function renderTable(data) {
+            let html = '<table><thead><tr>';
+            data[0].forEach(() => {
+                html += '<th>BOM列</th>';
+            });
+            html += '</tr></thead><tbody>';
+
+            for (let i = 1; i < data.length; i++) {
+                html += '<tr>';
+                data[i].forEach(cell => {
+                    html += `<td>${cell !== undefined ? cell : ''}</td>`;
+                });
+                html += '</tr>';
+            }
+            html += '</tbody></table>';
+            tableContainer.innerHTML = html;
+        }
+
+        downloadBtn.addEventListener('click', () => {
+            // Create BOM format data
+            const bomData = createBOMFormat(originalData);
+
+            console.log('BOM Data created:', bomData);
+            console.log('BOM Data length:', bomData.length);
+
+            // Create new workbook
+            const newWorkbook = XLSX.utils.book_new();
+            const newWorksheet = XLSX.utils.aoa_to_sheet(bomData);
+
+            console.log('Worksheet created:', newWorksheet);
+
+            // Apply styles
+            applyStyles(newWorksheet);
+
+            XLSX.utils.book_append_sheet(newWorkbook, newWorksheet, 'BOM表');
+
+            // Download with .xlsx extension
+            XLSX.writeFile(newWorkbook, 'bom-自助洗车机-安泰采购-新格式.xlsx');
+        });
+
+        function createBOMFormat(data) {
+            console.log('Original data:', data);
+            console.log('Original data length:', data.length);
+
+            // Get header row
+            const headerRow = data[0];
+            console.log('Header row:', headerRow);
+
+            // Map BOM columns to original columns based on column names
+            function findColumnIndex(columnName) {
+                const keywords = {
+                    '序号': ['序号', 'no', '编号', 'id'],
+                    '物料编码': ['编码', 'code', '物料号', '件号'],
+                    '物料名称': ['名称', 'name', '物料', '零件'],
+                    '规格型号': ['规格', '型号', 'spec', 'model'],
+                    '单位': ['单位', 'unit'],
+                    '数量': ['数量', 'qty', 'amount', '件数'],
+                    '单价(元)': ['单价', 'price'],
+                    '金额(元)': ['金额', '总价', 'total', '合计'],
+                    '备注': ['备注', 'remark', '说明', 'note']
+                };
+
+                const keyList = keywords[columnName];
+                for (let i = 0; i < headerRow.length; i++) {
+                    const header = String(headerRow[i]).toLowerCase();
+                    for (const keyword of keyList) {
+                        if (header.includes(keyword.toLowerCase())) {
+                            console.log(`Found "${columnName}" at column ${i}: "${headerRow[i]}"`);
+                            return i;
+                        }
+                    }
+                }
+                console.log(`"${columnName}" not found, using index`);
+                return -1;
+            }
+
+            // Find column indices
+            const colIndices = {
+                '序号': findColumnIndex('序号'),
+                '物料编码': findColumnIndex('物料编码'),
+                '物料名称': findColumnIndex('物料名称'),
+                '规格型号': findColumnIndex('规格型号'),
+                '单位': findColumnIndex('单位'),
+                '数量': findColumnIndex('数量'),
+                '单价(元)': findColumnIndex('单价(元)'),
+                '金额(元)': findColumnIndex('金额(元)'),
+                '备注': findColumnIndex('备注')
+            };
+
+            console.log('Column indices:', colIndices);
+
+            // BOM headers in fixed order
+            const bomHeaders = ['序号', '物料编码', '物料名称', '规格型号', '单位', '数量', '单价(元)', '金额(元)', '备注'];
+
+            // Create BOM data (without title row, just headers)
+            const bomData = [bomHeaders];
+
+            let totalAmount = 0; // Track total amount
+
+            // Process each data row
+            for (let i = 1; i < data.length; i++) {
+                const originalRow = data[i];
+
+                // Skip empty rows
+                if (!originalRow || originalRow.every(cell => cell === undefined || cell === null || cell === '')) {
+                    continue;
+                }
+
+                const newRow = [];
+
+                // Map each BOM column to the correct original column
+                for (let bomColIdx = 0; bomColIdx < bomHeaders.length; bomColIdx++) {
+                    const bomCol = bomHeaders[bomColIdx];
+                    const origColIndex = colIndices[bomCol];
+
+                    if (bomCol === '序号') {
+                        // Auto-generate continuous sequence number starting from 1
+                        newRow.push(bomData.length);
+                    } else if (bomCol === '金额(元)') {
+                        // Calculate amount = quantity * price
+                        const qtyIndex = colIndices['数量'];
+                        const priceIndex = colIndices['单价(元)'];
+
+                        const qty = qtyIndex >= 0 ? parseFloat(originalRow[qtyIndex]) || 0 : 0;
+                        const price = priceIndex >= 0 ? parseFloat(originalRow[priceIndex]) || 0 : 0;
+                        const amount = qty * price;
+
+                        // Add to total
+                        totalAmount += amount;
+
+                        // Format to 2 decimal places
+                        newRow.push(amount.toFixed(2));
+                    } else if (bomCol === '单价(元)') {
+                        // Format price to 2 decimal places
+                        const priceValue = origColIndex >= 0 ? parseFloat(originalRow[origColIndex]) : 0;
+                        newRow.push(priceValue.toFixed(2));
+                    } else if (origColIndex >= 0 && origColIndex < originalRow.length) {
+                        newRow.push(originalRow[origColIndex] !== undefined && originalRow[origColIndex] !== null ? originalRow[origColIndex] : '');
+                    } else {
+                        newRow.push('');
+                    }
+                }
+
+                bomData.push(newRow);
+            }
+
+            // Add total row
+            const totalRow = [];
+            for (let i = 0; i < bomHeaders.length; i++) {
+                if (bomHeaders[i] === '备注') {
+                    totalRow.push('合计');
+                } else if (bomHeaders[i] === '金额(元)') {
+                    totalRow.push(totalAmount.toFixed(2));
+                } else {
+                    totalRow.push('');
+                }
+            }
+            bomData.push(totalRow);
+
+            console.log('Final BOM data:', bomData);
+            console.log('Total amount:', totalAmount.toFixed(2));
+            return bomData;
+        }
+
+        function applyStyles(ws) {
+            // Note: SheetJS doesn't support rich styling, this is basic
+            const range = XLSX.utils.decode_range(ws['!ref']);
+
+            // Set column widths
+            ws['!cols'] = [
+                { wch: 6 },   // 序号
+                { wch: 15 },  // 物料编码
+                { wch: 30 },  // 物料名称
+                { wch: 20 },  // 规格型号
+                { wch: 8 },   // 单位
+                { wch: 8 },   // 数量
+                { wch: 10 },  // 单价
+                { wch: 12 },  // 金额
+                { wch: 15 }   // 备注
+            ];
+
+            // Set row heights (approximated)
+            ws['!rows'] = [
+                { hpx: 30 }, // Title row
+                { hpx: 25 }  // Header row
+            ];
+        }
+
+        resetBtn.addEventListener('click', () => {
+            fileInput.value = '';
+            workbook = null;
+            originalData = null;
+            fileInfo.style.display = 'none';
+            preview.style.display = 'none';
+            tableContainer.innerHTML = '';
+        });
+    </script>
+</body>
+</html>
